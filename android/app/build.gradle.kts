@@ -75,7 +75,7 @@ tasks.named("preBuild") {
 android {
     namespace = "app.com.tmlpocket"
     compileSdk = 37
-    ndkVersion = "30.0.14904198 rc1"
+    ndkVersion = "30.0.14904198"
 
     defaultConfig {
         applicationId = "app.com.tmlpocket"
