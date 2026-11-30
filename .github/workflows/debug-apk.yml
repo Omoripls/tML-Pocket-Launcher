@@ -61,27 +61,9 @@ jobs:
           $sdkmanager = Get-ChildItem "$env:ANDROID_HOME\cmdline-tools" -Filter sdkmanager.bat -Recurse |
             Select-Object -First 1 -ExpandProperty FullName
           if (-not $sdkmanager) { throw "Android sdkmanager was not found" }
-          # compileSdk = 37 needs the target "android-37". Prefer that exact package if the SDK offers it.
-          $available = (& $sdkmanager --channel=3 --list 2>$null) -join "`n"
-          $platformPackage = if ($available -match '(?m)^\s*platforms;android-37\s') { "platforms;android-37" } else { "platforms;android-37.0" }
-          Write-Output "Using platform package: $platformPackage"
-          & $sdkmanager --channel=3 $platformPackage "build-tools;37.0.0" "ndk;$env:NDK_PACKAGE" "cmake;3.22.1"
+          # API 37 is only published as "platforms;android-37.0"; Gradle is told to use minor level 0.
+          & $sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "ndk;$env:NDK_PACKAGE" "cmake;3.22.1"
           if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed" }
-          if ($platformPackage -eq "platforms;android-37.0") {
-            # Only android-37.0 exists: move it to android-37 AND fix its package.xml path,
-            # otherwise the SDK loader rejects it as being in an "inconsistent location".
-            $platform = Join-Path $env:ANDROID_HOME "platforms/android-37.0"
-            $alias = Join-Path $env:ANDROID_HOME "platforms/android-37"
-            if (Test-Path $alias) { Remove-Item -LiteralPath $alias -Recurse -Force }
-            Move-Item -LiteralPath $platform -Destination $alias
-            $xml = Join-Path $alias "package.xml"
-            # api-level "37.0" makes the target hash "android-37.0"; compileSdk = 37 asks for "android-37".
-            (Get-Content -LiteralPath $xml -Raw).Replace('path="platforms;android-37.0"', 'path="platforms;android-37"').Replace('<api-level>37.0</api-level>', '<api-level>37</api-level>') -replace '<api-minor-level>\d+</api-minor-level>', '' |
-              Set-Content -LiteralPath $xml -Encoding utf8NoBOM
-            $props = Join-Path $alias "source.properties"
-            if (Test-Path $props) { Get-Content $props }
-            Get-Content -LiteralPath $xml | Select-String -Pattern 'path=|api-level|minor|codename|<version'
-          }
           # Pass Gradle the exact revision that was installed (the repo pins "rc1"; the SDK may serve a beta).
           $props = Join-Path $env:ANDROID_HOME "ndk/$env:NDK_PACKAGE/source.properties"
           $revision = (Select-String -LiteralPath $props -Pattern '^Pkg\.Revision\s*=\s*(.+)$').Matches[0].Groups[1].Value.Trim()
@@ -119,7 +101,7 @@ jobs:
         shell: pwsh
         working-directory: android
         run: |
-          .\gradlew.bat :app:assembleDebug --console=plain --stacktrace "-Ptml.ndkVersion=$env:NDK_REVISION"
+          .\gradlew.bat :app:assembleDebug --console=plain --stacktrace "-Ptml.ndkVersion=$env:NDK_REVISION" "-Ptml.compileSdkMinor=0"
           if ($LASTEXITCODE -ne 0) { throw "Gradle assembleDebug failed" }
 
       - name: Upload debug APK

@@ -75,6 +75,12 @@ tasks.named("preBuild") {
 android {
     namespace = "app.com.tmlpocket"
     compileSdk = 37
+    // CI only: the SDK ships API 37 as "platforms;android-37.0" (target hash android-37.0).
+    providers.gradleProperty("tml.compileSdkMinor").orNull?.toInt()?.let { minor ->
+        compileSdk {
+            version = release(37) { minorApiLevel = minor }
+        }
+    }
     // CI passes the revision it actually installed (e.g. a beta of the same build number).
     ndkVersion = providers.gradleProperty("tml.ndkVersion").getOrElse("30.0.14904198 rc1")
 
