@@ -59,8 +59,13 @@ jobs:
           $sdkmanager = Get-ChildItem "$env:ANDROID_HOME\cmdline-tools" -Filter sdkmanager.bat -Recurse |
             Select-Object -First 1 -ExpandProperty FullName
           if (-not $sdkmanager) { throw "Android sdkmanager was not found" }
-          & $sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0" "ndk;30.0.14904198-rc1" "cmake;3.22.1"
+          & $sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.14904198-rc1" "cmake;3.22.1"
           if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed" }
+          $platform37 = Join-Path $env:ANDROID_HOME "platforms/android-37.0"
+          $platform37Alias = Join-Path $env:ANDROID_HOME "platforms/android-37"
+          if ((Test-Path $platform37) -and -not (Test-Path $platform37Alias)) {
+            Move-Item -LiteralPath $platform37 -Destination $platform37Alias
+          }
           "ANDROID_NDK_HOME=$env:ANDROID_HOME\ndk\30.0.14904198-rc1" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Download tModLoader compile references
