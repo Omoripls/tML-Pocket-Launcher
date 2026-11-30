@@ -1,6 +1,7 @@
 package app.com.tmlpocket.feature.installation
 
 import android.content.pm.PackageManager
+import app.com.tmlpocket.BuildConfig
 
 internal enum class MobileTerrariaChannel(
     val id: String,
@@ -15,6 +16,9 @@ internal enum class MobileTerrariaChannel(
 
     private val certificate = certificateSha256.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
+    // Debug builds skip the Google Play certificate match for the mass test phase;
+    // release builds always enforce it.
     fun hasTrustedSignature(manager: PackageManager): Boolean =
-        manager.hasSigningCertificate(packageName, certificate, PackageManager.CERT_INPUT_SHA256)
+        BuildConfig.SKIP_TERRARIA_SIGNATURE_CHECK ||
+            manager.hasSigningCertificate(packageName, certificate, PackageManager.CERT_INPUT_SHA256)
 }

@@ -142,8 +142,11 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
+            // Mass test phase: accept any Terraria PE signing certificate in debug builds.
+            buildConfigField("boolean", "SKIP_TERRARIA_SIGNATURE_CHECK", "true")
         }
         release {
+            buildConfigField("boolean", "SKIP_TERRARIA_SIGNATURE_CHECK", "false")
             signingConfig = localReleaseSigning
             isMinifyEnabled = false
             isShrinkResources = false
