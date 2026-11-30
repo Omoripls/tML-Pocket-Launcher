@@ -1,6 +1,8 @@
 name: Android APK
 
 on:
+  push:
+    branches: [ci/android-build-workflow]
   workflow_dispatch:
     inputs:
       tml_release_zip_url:
