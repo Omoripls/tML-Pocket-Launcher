@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tml_release_zip_url:
-        description: "URL to a tModLoader 2026.09.3.1 release ZIP containing tMLMod.targets"
-        required: true
+        description: "tModLoader 2026.09.3.1 release ZIP URL (defaults to the official release asset)"
+        required: false
+        default: "https://github.com/tModLoader/tModLoader/releases/download/v2026.09.3.1/tModLoader.zip"
         type: string
 
 permissions:
@@ -63,7 +64,7 @@ jobs:
       - name: Download tModLoader compile references
         shell: pwsh
         env:
-          TML_RELEASE_ZIP_URL: ${{ inputs.tml_release_zip_url }}
+          TML_RELEASE_ZIP_URL: ${{ inputs.tml_release_zip_url || 'https://github.com/tModLoader/tModLoader/releases/download/v2026.09.3.1/tModLoader.zip' }}
         run: |
           $archive = Join-Path $env:RUNNER_TEMP "tmodloader-references.zip"
           Invoke-WebRequest -Uri $env:TML_RELEASE_ZIP_URL -OutFile $archive
