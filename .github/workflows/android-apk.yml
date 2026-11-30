@@ -1,0 +1,91 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tml_release_zip_url:
+        description: "URL to a tModLoader 2026.09.3.1 release ZIP containing tMLMod.targets"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build arm64 Android APK
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/launcher/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Android SDK packages
+        shell: pwsh
+        run: |
+          $sdkmanager = Get-ChildItem "$env:ANDROID_HOME\cmdline-tools" -Filter sdkmanager.bat -Recurse |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $sdkmanager) { throw "Android sdkmanager was not found" }
+          & $sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0" "ndk;30.0.14904198-rc1" "cmake;3.22.1"
+          if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed" }
+          "ANDROID_NDK_HOME=$env:ANDROID_HOME\ndk\30.0.14904198-rc1" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Download tModLoader compile references
+        shell: pwsh
+        env:
+          TML_RELEASE_ZIP_URL: ${{ inputs.tml_release_zip_url }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "tmodloader-references.zip"
+          Invoke-WebRequest -Uri $env:TML_RELEASE_ZIP_URL -OutFile $archive
+          $destination = Join-Path $env:RUNNER_TEMP "tmodloader-references"
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
+          $marker = Get-ChildItem -LiteralPath $destination -Filter "tMLMod.targets" -File -Recurse |
+            Select-Object -First 1
+          if (-not $marker) { throw "The supplied ZIP does not contain tMLMod.targets" }
+          "TML_REFERENCE_ROOT=$($marker.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Prepare local game references
+        shell: pwsh
+        run: ./scripts/build/prepare-game-references.ps1 -TmlRoot "$env:TML_REFERENCE_ROOT"
+
+      - name: Verify and assemble debug APK
+        shell: pwsh
+        run: ./scripts/checks/verify.ps1 -Android -Assemble
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tML-Pocket-Launcher-debug-arm64
+          path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
