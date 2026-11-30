@@ -75,7 +75,8 @@ jobs:
             if (Test-Path $alias) { Remove-Item -LiteralPath $alias -Recurse -Force }
             Move-Item -LiteralPath $platform -Destination $alias
             $xml = Join-Path $alias "package.xml"
-            (Get-Content -LiteralPath $xml -Raw).Replace('path="platforms;android-37.0"', 'path="platforms;android-37"') |
+            # api-level "37.0" makes the target hash "android-37.0"; compileSdk = 37 asks for "android-37".
+            (Get-Content -LiteralPath $xml -Raw).Replace('path="platforms;android-37.0"', 'path="platforms;android-37"').Replace('<api-level>37.0</api-level>', '<api-level>37</api-level>') -replace '<api-minor-level>\d+</api-minor-level>', '' |
               Set-Content -LiteralPath $xml -Encoding utf8NoBOM
             $props = Join-Path $alias "source.properties"
             if (Test-Path $props) { Get-Content $props }
