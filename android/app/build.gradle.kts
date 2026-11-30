@@ -75,7 +75,8 @@ tasks.named("preBuild") {
 android {
     namespace = "app.com.tmlpocket"
     compileSdk = 37
-    ndkVersion = "30.0.14904198 rc1"
+    // CI passes the revision it actually installed (e.g. a beta of the same build number).
+    ndkVersion = providers.gradleProperty("tml.ndkVersion").getOrElse("30.0.14904198 rc1")
 
     defaultConfig {
         applicationId = "app.com.tmlpocket"

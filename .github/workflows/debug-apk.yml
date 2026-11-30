@@ -1,0 +1,116 @@
+name: Debug APK
+
+# Builds the arm64 debug APK in the cloud. Skips scripts/checks/verify.ps1 on purpose:
+# its layout/format lint fails on existing upstream code and is not needed to build.
+
+on:
+  push:
+    branches: [debug/skip-terraria-signature]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TML_RELEASE_ZIP_URL: https://github.com/tModLoader/tModLoader/releases/download/v2026.09.3.1/tModLoader.zip
+  NDK_PACKAGE: "30.0.14904198"
+
+jobs:
+  build:
+    name: Build arm64 debug APK
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/launcher/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Android SDK packages
+        shell: pwsh
+        run: |
+          $sdkmanager = Get-ChildItem "$env:ANDROID_HOME\cmdline-tools" -Filter sdkmanager.bat -Recurse |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $sdkmanager) { throw "Android sdkmanager was not found" }
+          & $sdkmanager --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "ndk;$env:NDK_PACKAGE" "cmake;3.22.1"
+          if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed" }
+          # Platform 37 installs as android-37.0, but compileSdk = 37 looks for android-37.
+          $platform = Join-Path $env:ANDROID_HOME "platforms/android-37.0"
+          $alias = Join-Path $env:ANDROID_HOME "platforms/android-37"
+          if ((Test-Path $platform) -and -not (Test-Path $alias)) { Move-Item -LiteralPath $platform -Destination $alias }
+          # Pass Gradle the exact revision that was installed (the repo pins "rc1"; the SDK may serve a beta).
+          $props = Join-Path $env:ANDROID_HOME "ndk/$env:NDK_PACKAGE/source.properties"
+          $revision = (Select-String -LiteralPath $props -Pattern '^Pkg\.Revision\s*=\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          Write-Output "Installed NDK revision: $revision"
+          "NDK_REVISION=$revision" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_NDK_HOME=$env:ANDROID_HOME\ndk\$env:NDK_PACKAGE" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Download tModLoader compile references
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "tmodloader.zip"
+          Invoke-WebRequest -Uri $env:TML_RELEASE_ZIP_URL -OutFile $archive
+          $destination = Join-Path $env:RUNNER_TEMP "tmodloader"
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force
+          $marker = Get-ChildItem -LiteralPath $destination -Filter "tMLMod.targets" -File -Recurse | Select-Object -First 1
+          if (-not $marker) { throw "The tModLoader ZIP does not contain tMLMod.targets" }
+          "TML_REFERENCE_ROOT=$($marker.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Prepare game references and check runtime
+        shell: pwsh
+        run: |
+          ./scripts/build/prepare-game-references.ps1 -TmlRoot "$env:TML_REFERENCE_ROOT"
+          ./scripts/checks/check-runtime.ps1
+
+      - name: Use a stable debug signing key
+        if: ${{ env.DEBUG_KEYSTORE_BASE64 != '' }}
+        shell: pwsh
+        run: |
+          $dir = Join-Path $HOME ".android"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $dir "debug.keystore"), [Convert]::FromBase64String($env:DEBUG_KEYSTORE_BASE64))
+          Write-Output "Installed debug keystore from secret."
+
+      - name: Assemble debug APK
+        shell: pwsh
+        working-directory: android
+        run: |
+          .\gradlew.bat :app:assembleDebug --console=plain --stacktrace "-Ptml.ndkVersion=$env:NDK_REVISION"
+          if ($LASTEXITCODE -ne 0) { throw "Gradle assembleDebug failed" }
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: tML-Pocket-Launcher-debug-arm64
+          path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          if-no-files-found: error
+          retention-days: 14
